@@ -1,0 +1,43 @@
+config {
+    type: "incremental",
+    schema: "tvs_gold",
+    name: "dim_customers",
+    uniqueKey: ["Customer_SK"]
+}
+
+WITH
+  silver_src AS (
+  SELECT
+    Customer_ID,
+    Name,
+    TO_HEX(SHA256(CONCAT( CAST(Customer_ID AS STRING), Name ))) AS customer_hash
+  FROM
+    `tvs-motors-gcp.tvs_silver.customers_silver` ),
+  existing AS (
+  SELECT
+    *
+  FROM
+    ${self()}
+  WHERE
+    is_current = TRUE )
+SELECT
+  ROW_NUMBER() OVER (ORDER BY silver_src.Customer_ID) + IFNULL((
+    SELECT
+      MAX(Customer_SK)
+    FROM
+      ${self()}), 0) AS Customer_SK,
+  silver_src.Customer_ID,
+  silver_src.Name,
+  silver_src.customer_hash,
+  CURRENT_TIMESTAMP() AS effective_from,
+  CAST(NULL AS TIMESTAMP) AS effective_to,
+  TRUE AS is_current
+FROM
+  silver_src
+LEFT JOIN
+  existing
+ON
+  silver_src.Customer_ID = existing.Customer_ID
+WHERE
+  existing.Customer_ID IS NULL
+  OR silver_src.customer_hash != existing.customer_hash

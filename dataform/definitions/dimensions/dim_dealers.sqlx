@@ -1,0 +1,44 @@
+config {
+  type: "incremental",
+  schema: "tvs_gold",
+  name: "dim_dealers",
+  uniqueKey: ["Dealer_SK"]
+}
+
+WITH silver_src AS (
+  SELECT
+    Dealer_ID,
+    Name,
+    City,
+    State,
+    TO_HEX(SHA256(CONCAT(
+      CAST(Dealer_ID AS STRING),
+      Name,
+      City,
+      State
+    ))) AS dealer_hash
+  FROM `tvs-motors-gcp.tvs_silver.dealers_silver`
+),
+
+existing AS (
+  SELECT *
+  FROM ${self()}
+  WHERE is_current = TRUE
+)
+
+SELECT
+  ROW_NUMBER() OVER (ORDER BY silver_src.Dealer_ID)
+    + IFNULL((SELECT MAX(Dealer_SK) FROM ${self()}), 0) AS Dealer_SK,
+  silver_src.Dealer_ID,
+  silver_src.Name,
+  silver_src.City,
+  silver_src.State,
+  silver_src.dealer_hash,
+  CURRENT_TIMESTAMP() AS effective_from,
+  NULL AS effective_to,
+  TRUE AS is_current
+FROM silver_src
+LEFT JOIN existing
+  ON silver_src.Dealer_ID = existing.Dealer_ID
+WHERE existing.Dealer_ID IS NULL
+   OR silver_src.dealer_hash != existing.dealer_hash

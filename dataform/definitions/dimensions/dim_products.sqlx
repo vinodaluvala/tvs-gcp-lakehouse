@@ -1,0 +1,44 @@
+config {
+  type: "incremental",
+  schema: "tvs_gold",
+  name: "dim_products",
+  uniqueKey: ["Product_SK"]
+}
+
+WITH silver_src AS (
+  SELECT
+    Product_ID,
+    Model_Name,
+    Category,
+    Status,
+    TO_HEX(SHA256(CONCAT(
+      CAST(Product_ID AS STRING),
+      Model_Name,
+      Category,
+      Status
+    ))) AS product_hash
+  FROM `tvs-motors-gcp.tvs_silver.products_silver`
+),
+
+existing AS (
+  SELECT *
+  FROM ${self()}
+  WHERE is_current = TRUE
+)
+
+SELECT
+  ROW_NUMBER() OVER (ORDER BY silver_src.Product_ID)
+    + IFNULL((SELECT MAX(Product_SK) FROM ${self()}), 0) AS Product_SK,
+  silver_src.Product_ID,
+  silver_src.Model_Name,
+  silver_src.Category,
+  silver_src.Status,
+  silver_src.product_hash,
+  CURRENT_TIMESTAMP() AS effective_from,
+  NULL AS effective_to,
+  TRUE AS is_current
+FROM silver_src
+LEFT JOIN existing
+  ON silver_src.Product_ID = existing.Product_ID
+WHERE existing.Product_ID IS NULL
+   OR silver_src.product_hash != existing.product_hash
