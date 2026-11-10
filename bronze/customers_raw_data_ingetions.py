@@ -1,6 +1,8 @@
 import sys
 from pyspark.sql import SparkSession
-from pyspark.sql.functions import current_date, lit, input_file_name, current_timestamp
+from pyspark.sql.functions import (
+    current_date, lit, input_file_name, current_timestamp
+)
 
 spark = (
     SparkSession.builder
